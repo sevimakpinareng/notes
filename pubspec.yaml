@@ -19,6 +19,9 @@ dependencies:
   # Veritabanı dosya yolu işlemleri için (Hafta 6 ders materyali)
   path: ^1.9.0
 
+  # Şifreleri salt + SHA-256 ile hash'lemek için (düz metin şifre saklamayı önler)
+  crypto: ^3.0.6
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

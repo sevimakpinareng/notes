@@ -1,6 +1,7 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/kategori.dart';
+import '../utils/sifre_yardimci.dart';
 
 /// SQLite veri tabanı yardımcısı — singleton.
 /// Ders-9: CREATE TABLE, PRIMARY KEY, FOREIGN KEY, onUpgrade.
@@ -20,7 +21,7 @@ class DbHelper {
 
     return openDatabase(
       yol,
-      version: 4,
+      version: 5,
       onConfigure: (db) async {
         // FOREIGN KEY kısıtlarını etkinleştir.
         await db.execute('PRAGMA foreign_keys = ON');
@@ -31,7 +32,8 @@ class DbHelper {
           CREATE TABLE kullanicilar (
             kullanici_id  INTEGER PRIMARY KEY AUTOINCREMENT,
             kullanici_adi TEXT NOT NULL UNIQUE,
-            sifre         TEXT NOT NULL
+            sifre         TEXT NOT NULL,
+            sifre_salt    TEXT NOT NULL DEFAULT ''
           )
         ''');
 
@@ -76,10 +78,14 @@ class DbHelper {
         }
 
         // Demo kullanıcısı ve örnek notlar (ilk açılış deneyimi için).
+        // Şifre düz metin olarak değil, salt + SHA-256 hash'i olarak saklanır.
         const demoSifre = 'demo123';
+        final demoSalt = SifreYardimci.rastgeleSaltUret();
+        final demoHash = SifreYardimci.hashle(demoSifre, demoSalt);
         final demoId = await db.insert('kullanicilar', {
           'kullanici_adi': 'demo',
-          'sifre': demoSifre,
+          'sifre': demoHash,
+          'sifre_salt': demoSalt,
         });
         await db.insert('ayarlar', {
           'kullanici_id': demoId,
@@ -210,14 +216,39 @@ class DbHelper {
 
       onUpgrade: (db, eskiVersiyon, yeniVersiyon) async {
         // Ders-9 DB sürüm yükseltme.
+        // v4→v5: şifreler düz metinden salt + SHA-256 hash'ine taşınır.
         // v3→v4: yalnızca yeni kolon eklenir (ALTER TABLE) — veri korunur.
-        // v1/v2→v4: yapısal değişiklik çok fazla olduğu için tablolar yeniden
-        //   oluşturulur ve demo verilerle seed'lenir (ders projesi toleransı).
+        // v1/v2→v4/v5: yapısal değişiklik çok fazla olduğu için tablolar
+        //   yeniden oluşturulur ve demo verilerle seed'lenir (ders projesi
+        //   toleransı).
         if (eskiVersiyon >= 3) {
-          // Sadece eksik kolonu ekle.
-          await db.execute(
-            'ALTER TABLE ayarlar ADD COLUMN varsayilan_siralama INTEGER NOT NULL DEFAULT 0',
-          );
+          if (eskiVersiyon < 4) {
+            // Sadece eksik kolonu ekle.
+            await db.execute(
+              'ALTER TABLE ayarlar ADD COLUMN varsayilan_siralama INTEGER NOT NULL DEFAULT 0',
+            );
+          }
+
+          if (eskiVersiyon < 5) {
+            // sifre_salt kolonunu ekle, ardından mevcut (düz metin)
+            // şifreleri yerinde hash'le — kullanıcı eski şifresiyle
+            // sorunsuz giriş yapmaya devam eder.
+            await db.execute(
+              "ALTER TABLE kullanicilar ADD COLUMN sifre_salt TEXT NOT NULL DEFAULT ''",
+            );
+            final kullanicilar = await db.query('kullanicilar');
+            for (final k in kullanicilar) {
+              final duzMetinSifre = k['sifre'] as String;
+              final salt = SifreYardimci.rastgeleSaltUret();
+              final hash = SifreYardimci.hashle(duzMetinSifre, salt);
+              await db.update(
+                'kullanicilar',
+                {'sifre': hash, 'sifre_salt': salt},
+                where: 'kullanici_id = ?',
+                whereArgs: [k['kullanici_id']],
+              );
+            }
+          }
           return;
         }
 
@@ -231,7 +262,8 @@ class DbHelper {
           CREATE TABLE kullanicilar (
             kullanici_id  INTEGER PRIMARY KEY AUTOINCREMENT,
             kullanici_adi TEXT NOT NULL UNIQUE,
-            sifre         TEXT NOT NULL
+            sifre         TEXT NOT NULL,
+            sifre_salt    TEXT NOT NULL DEFAULT ''
           )
         ''');
         await db.execute('''
@@ -268,9 +300,12 @@ class DbHelper {
           await db.insert('kategoriler', k.toMap());
         }
 
+        final eskiDemoSalt = SifreYardimci.rastgeleSaltUret();
+        final eskiDemoHash = SifreYardimci.hashle('demo123', eskiDemoSalt);
         final demoId = await db.insert('kullanicilar', {
           'kullanici_adi': 'demo',
-          'sifre': 'demo123',
+          'sifre': eskiDemoHash,
+          'sifre_salt': eskiDemoSalt,
         });
         await db.insert('ayarlar', {
           'kullanici_id': demoId,

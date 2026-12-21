@@ -160,7 +160,7 @@ flutter analyze
 
 Uygulama ilk açıldığında hazır bir demo hesabıyla giriş yapabilir veya kayıt ekranından kendi hesabınızı oluşturabilirsiniz.
 
-> **Güvenlik notu:** Bu sürümde şifreler basitlik adına düz metin olarak saklanmaktadır. Üretim ortamında bcrypt gibi bir hash algoritması kullanılması önerilir.
+> **Güvenlik notu:** Şifreler, kullanıcıya özel rastgele bir salt ile birlikte SHA-256 kullanılarak hash'lenir (bkz. `lib/utils/sifre_yardimci.dart`) — düz metin şifre hiçbir zaman diske yazılmaz.
 
 ---
 
